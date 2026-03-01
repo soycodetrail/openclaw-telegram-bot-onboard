@@ -184,24 +184,26 @@ def update_openclaw_config(bot_id: str, agent_id: str, workspace_path: str, mode
     if 'bindings' not in config:
         config['bindings'] = []
 
-    existing_binding = next(
-        (b for b in config['bindings']
+    # Check for existing binding (without guildId check to allow multiple group bindings)
+    existing_binding_idx = next(
+        (idx for idx, b in enumerate(config['bindings'])
          if b.get('agentId') == agent_id and
-         b.get('match', {}).get('accountId') == clean_bot_id),
+         b.get('match', {}).get('accountId') == clean_bot_id and
+         b.get('match', {}).get('guildId') == GROUP_ID),
         None
     )
 
-    if not existing_binding:
+    if existing_binding_idx is None:
         new_binding = {
             "agentId": agent_id,
             "match": {
                 "channel": "telegram",
                 "accountId": clean_bot_id,
-                "guildId": GROUP_ID
+                "guildId": GROUP_ID  # Specific group binding
             }
         }
         config['bindings'].append(new_binding)
-        print(f"✓ 已添加 Bot '@{clean_bot_id}' → Agent '{agent_id}' 绑定")
+        print(f"✓ 已添加 Bot '@{clean_bot_id}' → Agent '{agent_id}' 绑定 (群组：{GROUP_ID})")
     else:
         print(f"⚠️ 绑定已存在")
 
@@ -223,15 +225,15 @@ def update_openclaw_config(bot_id: str, agent_id: str, workspace_path: str, mode
     if 'accounts' not in config['channels']['telegram']:
         config['channels']['telegram']['accounts'] = {}
 
-    if clean_bot_id not in config['channels']['telegram']['accounts']:
-        config['channels']['telegram']['accounts'][clean_bot_id] = {
-            "name": bot_id,
-            "enabled": True,
-            "dmPolicy": "pairing",
-            "groupPolicy": "open",
-            "streaming": "off"
-        }
-        print(f"✓ 已配置 Bot '@{clean_bot_id}' 账户")
+    # Always ensure the bot account is configured correctly (update if exists)
+    config['channels']['telegram']['accounts'][clean_bot_id] = {
+        "name": bot_id,
+        "enabled": True,
+        "dmPolicy": "pairing",
+        "groupPolicy": "open",  # Critical for group responses without @mention
+        "streaming": "off"
+    }
+    print(f"✓ 已配置 Bot '@{clean_bot_id}' 账户 (groupPolicy: open)")
 
     save_json(OPENCLAW_CONFIG_PATH, config)
     print(f"✓ 配置已保存到 {OPENCLAW_CONFIG_PATH}")
@@ -537,10 +539,18 @@ def main():
     openclaw pairing approve telegram {pairing_code}
 
 或者在 Telegram 中 @{args.bot_id} 发送 /start 后按提示操作。
+
+注意：如果你已经在 Telegram 中执行了批准命令，请直接按回车继续。
 """)
             # Wait for user to approve
             input("\n配对批准完成后，按回车继续...")
+
+            # Try to approve via command (may already be approved, so ignore errors)
+            print("\n尝试执行配对批准命令...")
             approve_pairing(pairing_code)
+            print("✓ 配对流程完成，继续配置...")
+        else:
+            print("\n⚠️  未检测到配对码，可能 Bot 已经配对。继续执行后续配置...")
 
     # Wait for bot to be ready
     wait_for_bot_ready(args.bot_id)
